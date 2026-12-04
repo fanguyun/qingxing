@@ -6,29 +6,31 @@ struct CountdownRing: View {
     let previousDate: Date?
     let intervalSeconds: TimeInterval
     let now: Date
-    let accent: Color
+    let theme: AppTheme
+    var symbolName: String = "hourglass"
 
     var body: some View {
         ZStack {
             Circle()
-                .fill(accent.opacity(0.10))
+                .fill(theme.accent.opacity(0.10))
 
             Circle()
-                .stroke(accent.opacity(0.30), lineWidth: 6)
+                .stroke(theme.accent.opacity(0.22), lineWidth: 5.5)
 
             Circle()
                 .trim(from: 0, to: visibleFraction)
                 .stroke(
-                    accent,
-                    style: StrokeStyle(lineWidth: 6, lineCap: .round)
+                    theme.gradient,
+                    style: StrokeStyle(lineWidth: 5.5, lineCap: .round)
                 )
                 .rotationEffect(.degrees(-90))
+                .animation(.easeOut(duration: 0.35), value: visibleFraction)
 
-            Image(systemName: "hourglass")
-                .font(.system(size: 12, weight: .semibold))
-                .foregroundStyle(accent)
+            Image(systemName: symbolName)
+                .font(.system(size: 13, weight: .semibold))
+                .foregroundStyle(theme.accent)
         }
-        .frame(width: 40, height: 40)
+        .frame(width: 46, height: 46)
     }
 
     private var visibleFraction: CGFloat {

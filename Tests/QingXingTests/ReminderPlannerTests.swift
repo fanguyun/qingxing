@@ -121,4 +121,100 @@ final class ReminderPlannerTests: XCTestCase {
         )
         XCTAssertEqual(calendar.dateComponents([.hour, .minute], from: next!).hour, 11)
     }
+
+    func testWeekdayFilteringSkipsInactiveDay() {
+        // 2026-01-15 is Thursday (weekday == 5)
+        var settings = makeSettings(interval: 60)
+        settings.activeWeekdays = [2, 3, 4] // Mon-Wed only
+
+        let times = ReminderPlanner.fireTimes(on: day, settings: settings, calendar: calendar)
+        XCTAssertTrue(times.isEmpty)
+        XCTAssertFalse(ReminderPlanner.isActiveWeekday(day, settings: settings, calendar: calendar))
+    }
+
+    func testSkipFirstAtStartStartsAfterOneInterval() {
+        var settings = makeSettings(activeStart: "09:00", activeEnd: "12:00", interval: 60)
+        settings.skipFirstAtStart = true
+
+        let times = minutes(ReminderPlanner.fireTimes(on: day, settings: settings, calendar: calendar))
+        XCTAssertEqual(times, ["10:00", "11:00"])
+    }
+
+    func testTemporaryPauseExpiresAutomatically() {
+        let now = day.addingTimeInterval(10 * 3600)
+        var settings = makeSettings(interval: 60)
+        settings.pausedUntil = now.addingTimeInterval(1800)
+
+        XCTAssertTrue(settings.isEffectivelyPaused(at: now))
+        XCTAssertNil(ReminderPlanner.effectiveNextReminder(now: now, settings: settings, calendar: calendar))
+
+        let afterExpiry = now.addingTimeInterval(1801)
+        XCTAssertFalse(settings.isEffectivelyPaused(at: afterExpiry))
+        let next = ReminderPlanner.effectiveNextReminder(now: afterExpiry, settings: settings, calendar: calendar)
+        XCTAssertEqual(next?.kind, .regular)
+    }
+
+    func testSnoozeTakesPrecedenceOverLaterRegularReminder() {
+        let now = day.addingTimeInterval(10 * 3600 + 5 * 60) // 10:05
+        let snoozeUntil = now.addingTimeInterval(10 * 60) // 10:15
+        let settings = makeSettings(interval: 60)
+
+        let scheduled = ReminderPlanner.effectiveNextReminder(
+            now: now,
+            settings: settings,
+            snoozeUntil: snoozeUntil,
+            calendar: calendar
+        )
+        XCTAssertEqual(scheduled, ScheduledReminder(date: snoozeUntil, kind: .snooze))
+    }
+
+    func testCustomTimeIssuesAndSuggestion() {
+        var settings = makeSettings(
+            activeStart: "09:00",
+            activeEnd: "18:00",
+            interval: 60,
+            custom: ["12:30", "19:00", "10:30", "10:30"],
+            lunchEnabled: true,
+            lunchStart: "12:00",
+            lunchEnd: "13:30"
+        )
+
+        XCTAssertEqual(ReminderPlanner.customTimeIssue(at: 0, in: settings), .insideLunchBreak)
+        XCTAssertEqual(ReminderPlanner.customTimeIssue(at: 1, in: settings), .outsideActiveWindow)
+        XCTAssertEqual(ReminderPlanner.customTimeIssue(at: 2, in: settings), .duplicate)
+
+        settings.customTimes = ["10:30"]
+        let suggestion = ReminderPlanner.suggestedNextCustomTime(for: settings)
+        XCTAssertNotEqual(suggestion, "10:30")
+        XCTAssertEqual(suggestion, "15:30")
+    }
+
+    func testLegacySettingsJSONDecodesWithDefaults() throws {
+        let legacyJSON = """
+        {
+          "activeStart": "09:30",
+          "activeEnd": "18:30",
+          "intervalMinutes": 45,
+          "customTimes": ["11:15"],
+          "lunchEnabled": true,
+          "lunchStart": "12:00",
+          "lunchEnd": "13:00",
+          "snoozeMinutes": 15,
+          "launchAtLogin": true,
+          "isPaused": false,
+          "themeID": "mint",
+          "hasCompletedOnboarding": true
+        }
+        """.data(using: .utf8)!
+
+        let decoded = try JSONDecoder().decode(AppSettings.self, from: legacyJSON)
+        XCTAssertEqual(decoded.activeStart, "09:30")
+        XCTAssertEqual(decoded.intervalMinutes, 45)
+        XCTAssertEqual(decoded.activeWeekdays, Weekday.allValues)
+        XCTAssertEqual(decoded.deliveryMode, .both)
+        XCTAssertEqual(decoded.soundEnabled, true)
+        XCTAssertEqual(decoded.breakDurationSeconds, 60)
+        XCTAssertEqual(decoded.showCountdownInMenuBar, false)
+        XCTAssertNil(decoded.pausedUntil)
+    }
 }

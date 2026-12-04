@@ -10,8 +10,14 @@ struct QingXingApp: App {
         MenuBarExtra {
             MenuBarView(model: model)
         } label: {
-            Image(systemName: model.menuBarSymbol)
-                .foregroundStyle(model.menuBarTint)
+            HStack(spacing: 4) {
+                Image(systemName: model.menuBarSymbol)
+                    .foregroundStyle(model.menuBarTint)
+                if let countdown = model.menuBarCountdownText {
+                    Text(countdown)
+                        .monospacedDigit()
+                }
+            }
         }
         .menuBarExtraStyle(.window)
 
@@ -19,7 +25,7 @@ struct QingXingApp: App {
             SettingsView(model: model)
         }
         .windowResizability(.contentSize)
-        .defaultSize(width: 560, height: 700)
+        .defaultSize(width: 580, height: 680)
     }
 }
 

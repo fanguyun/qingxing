@@ -13,6 +13,7 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     var onSnooze: (() -> Void)?
     var onComplete: (() -> Void)?
     var onSkip: (() -> Void)?
+    var onDismiss: (() -> Void)?
 
     private let center = UNUserNotificationCenter.current()
 
@@ -66,13 +67,20 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
     }
 
     func reschedule(settings: AppSettings, now: Date = Date(), calendar: Calendar = .current) {
-        guard !settings.isPaused else {
-            cancelReminders()
+        guard settings.deliveryMode.usesSystemNotification, !settings.isPaused else {
+            cancelAllReminders()
             return
         }
 
+        let cutoff: Date
+        if let pausedUntil = settings.pausedUntil, pausedUntil > now {
+            cutoff = pausedUntil
+        } else {
+            cutoff = now
+        }
+
         let upcoming = ReminderPlanner.fireTimes(on: now, settings: settings, calendar: calendar)
-            .filter { $0 > now }
+            .filter { $0 > cutoff }
 
         center.getPendingNotificationRequests { [weak self] requests in
             guard let self else { return }
@@ -90,7 +98,12 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
                     dateMatching: components,
                     repeats: false
                 )
-                let content = Self.reminderContent()
+                let tip = BreakActivityTip.tip(at: index)
+                let content = Self.reminderContent(
+                    title: tip.title,
+                    body: tip.body,
+                    soundEnabled: settings.soundEnabled
+                )
                 let identifier = "reminder.\(index).\(date.timeIntervalSince1970)"
                 let request = UNNotificationRequest(
                     identifier: identifier,
@@ -112,9 +125,30 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         }
     }
 
-    func snooze(minutes: Int, now: Date = Date()) {
-        let content = Self.reminderContent()
-        content.title = "久坐提醒（稍后）"
+    func cancelSnooze() {
+        center.getPendingNotificationRequests { [weak self] requests in
+            guard let self else { return }
+            let stale = requests
+                .filter { $0.identifier.hasPrefix("snooze.") }
+                .map { $0.identifier }
+            self.center.removePendingNotificationRequests(withIdentifiers: stale)
+        }
+    }
+
+    func cancelAllReminders() {
+        cancelReminders()
+        cancelSnooze()
+    }
+
+    func snooze(minutes: Int, soundEnabled: Bool, enabled: Bool = true) {
+        cancelSnooze()
+        guard enabled else { return }
+
+        let content = Self.reminderContent(
+            title: "久坐提醒（稍后）",
+            body: "刚才延后的提醒时间到了，起身活动几分钟吧。",
+            soundEnabled: soundEnabled
+        )
         let trigger = UNTimeIntervalNotificationTrigger(
             timeInterval: TimeInterval(max(1, minutes) * 60),
             repeats: false
@@ -127,11 +161,15 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         center.add(request)
     }
 
-    private static func reminderContent() -> UNMutableNotificationContent {
+    private static func reminderContent(
+        title: String,
+        body: String,
+        soundEnabled: Bool
+    ) -> UNMutableNotificationContent {
         let content = UNMutableNotificationContent()
-        content.title = "久坐提醒"
-        content.body = "起身活动一下吧，喝口水、走动几分钟。"
-        content.sound = .default
+        content.title = title
+        content.body = body
+        content.sound = soundEnabled ? .default : nil
         content.interruptionLevel = .timeSensitive
         content.categoryIdentifier = categoryID
         return content
@@ -142,7 +180,11 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         willPresent notification: UNNotification,
         withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void
     ) {
-        completionHandler([.banner, .sound])
+        if notification.request.content.sound != nil {
+            completionHandler([.banner, .sound])
+        } else {
+            completionHandler([.banner])
+        }
     }
 
     func userNotificationCenter(
@@ -150,12 +192,17 @@ final class NotificationManager: NSObject, UNUserNotificationCenterDelegate {
         didReceive response: UNNotificationResponse,
         withCompletionHandler completionHandler: @escaping () -> Void
     ) {
-        if response.actionIdentifier == Self.snoozeActionID {
+        switch response.actionIdentifier {
+        case Self.snoozeActionID:
             onSnooze?()
-        } else if response.actionIdentifier == Self.completeActionID {
+        case Self.completeActionID:
             onComplete?()
-        } else if response.actionIdentifier == Self.skipActionID {
+        case Self.skipActionID:
             onSkip?()
+        case Self.dismissActionID:
+            onDismiss?()
+        default:
+            break
         }
         completionHandler()
     }

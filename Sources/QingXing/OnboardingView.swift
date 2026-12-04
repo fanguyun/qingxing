@@ -1,6 +1,7 @@
 import SwiftUI
 import AppKit
 import UserNotifications
+import QingXingCore
 
 struct OnboardingView: View {
     @ObservedObject var model: AppModel
@@ -9,14 +10,16 @@ struct OnboardingView: View {
     private var theme: AppTheme { model.activeTheme }
 
     var body: some View {
-        VStack(spacing: 20) {
+        VStack(spacing: 18) {
             header
 
-            VStack(alignment: .leading, spacing: 12) {
-                featureRow(icon: "figure.cooldown", title: "定时提醒", subtitle: "在设定的工作时段内，按间隔提醒你起身活动")
-                featureRow(icon: "bell.badge.fill", title: "醒目提醒", subtitle: "系统通知与置顶卡片同时提醒，不会轻易错过")
-                featureRow(icon: "cup.and.saucer.fill", title: "午休免打扰", subtitle: "午休时段自动暂停，不打扰休息")
+            VStack(alignment: .leading, spacing: 11) {
+                featureRow(icon: "figure.cooldown", title: "温和不打断", subtitle: "原生毛玻璃悬浮提醒卡片，不抢占当前输入焦点")
+                featureRow(icon: "timer", title: "1 分钟微休息", subtitle: "内置拉伸、护眼、补水建议与短休息倒计时")
+                featureRow(icon: "cup.and.saucer.fill", title: "智能免打扰", subtitle: "支持工作日过滤、午休免打扰与临时暂停自动恢复")
             }
+
+            quickSetupCard
 
             permissionRow
 
@@ -32,7 +35,7 @@ struct OnboardingView: View {
                     .foregroundStyle(.orange)
             }
 
-            Spacer(minLength: 8)
+            Spacer(minLength: 4)
 
             Button(action: onFinish) {
                 Text("开始使用")
@@ -43,8 +46,8 @@ struct OnboardingView: View {
             .controlSize(.large)
             .tint(theme.accent)
         }
-        .padding(28)
-        .frame(width: 480, height: 520)
+        .padding(26)
+        .frame(width: 480, height: 590)
     }
 
     private var header: some View {
@@ -52,18 +55,73 @@ struct OnboardingView: View {
             ZStack {
                 RoundedRectangle(cornerRadius: 18, style: .continuous)
                     .fill(theme.gradient)
-                    .frame(width: 76, height: 76)
+                    .frame(width: 70, height: 70)
                 Image(systemName: "figure.cooldown")
-                    .font(.system(size: 34, weight: .semibold))
+                    .font(.system(size: 32, weight: .semibold))
                     .foregroundStyle(.white)
             }
 
             Text("欢迎使用轻醒")
                 .font(.title2.weight(.semibold))
-            Text("每坐一段时间，提醒你起来活动一下")
+            Text("每坐一段时间，轻柔提醒你起身活动")
                 .font(.callout)
                 .foregroundStyle(.secondary)
         }
+    }
+
+    private var quickSetupCard: some View {
+        VStack(alignment: .leading, spacing: 10) {
+            HStack {
+                Text("提醒间隔")
+                    .font(.system(size: 12.5, weight: .medium))
+                Spacer()
+                ForEach([45, 60, 90], id: \.self) { minutes in
+                    let active = model.settings.intervalMinutes == minutes
+                    Button("\(minutes) 分钟") {
+                        model.update { $0.intervalMinutes = minutes }
+                    }
+                    .font(.system(size: 11.5, weight: active ? .semibold : .medium))
+                    .foregroundStyle(active ? .white : .secondary)
+                    .padding(.horizontal, 10)
+                    .padding(.vertical, 4)
+                    .background(Capsule().fill(active ? theme.accent : Color.primary.opacity(0.07)))
+                    .buttonStyle(.plain)
+                }
+            }
+
+            HStack {
+                Text("提醒周期")
+                    .font(.system(size: 12.5, weight: .medium))
+                Spacer()
+                let isWorkdays = Set(model.settings.activeWeekdays) == Set(Weekday.workdays)
+                let isEveryday = Set(model.settings.activeWeekdays) == Set(Weekday.allValues)
+
+                Button("仅工作日") {
+                    model.update { $0.activeWeekdays = Weekday.workdays }
+                }
+                .font(.system(size: 11.5, weight: isWorkdays ? .semibold : .medium))
+                .foregroundStyle(isWorkdays ? .white : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(isWorkdays ? theme.accent : Color.primary.opacity(0.07)))
+                .buttonStyle(.plain)
+
+                Button("每天") {
+                    model.update { $0.activeWeekdays = Weekday.allValues }
+                }
+                .font(.system(size: 11.5, weight: isEveryday ? .semibold : .medium))
+                .foregroundStyle(isEveryday ? .white : .secondary)
+                .padding(.horizontal, 10)
+                .padding(.vertical, 4)
+                .background(Capsule().fill(isEveryday ? theme.accent : Color.primary.opacity(0.07)))
+                .buttonStyle(.plain)
+            }
+        }
+        .padding(12)
+        .background(
+            RoundedRectangle(cornerRadius: UIConstants.cardCornerRadius, style: .continuous)
+                .fill(Color.primary.opacity(0.045))
+        )
     }
 
     private func featureRow(icon: String, title: String, subtitle: String) -> some View {
@@ -77,7 +135,7 @@ struct OnboardingView: View {
                 Text(title)
                     .font(.system(size: 13, weight: .semibold))
                 Text(subtitle)
-                    .font(.system(size: 11))
+                    .font(.system(size: 11.5))
                     .foregroundStyle(.secondary)
             }
         }
@@ -123,8 +181,8 @@ struct OnboardingView: View {
 
     private var permissionText: String {
         switch model.notificationAuthorizationStatus {
-        case .notDetermined: return "尚未选择，点击开启后才能收到提醒"
-        case .denied: return "未开启，提醒可能无法送达"
+        case .notDetermined: return "尚未选择，点击开启后系统通知也会同步送达"
+        case .denied: return "未开启，仅会通过悬浮卡片提醒"
         case .authorized, .provisional: return "已开启，提醒会正常送达"
         @unknown default: return "状态未知"
         }
@@ -175,7 +233,7 @@ final class OnboardingPresenter: NSObject, NSWindowDelegate {
             self?.finish()
         }
         let hostingView = NSHostingView(rootView: rootView)
-        let size = NSSize(width: 480, height: 520)
+        let size = NSSize(width: 480, height: 590)
         hostingView.frame = NSRect(origin: .zero, size: size)
 
         let panel = NSPanel(
